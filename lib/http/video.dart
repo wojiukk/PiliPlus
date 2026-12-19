@@ -39,7 +39,6 @@ import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/subtitle_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:PiliPlus/utils/wbi_sign.dart';
-import 'package:PiliPlus/utils/zone_filter.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:protobuf/protobuf.dart';
@@ -120,8 +119,6 @@ abstract final class VideoHttp {
 
   static bool _filterWebRcmd(dynamic i) {
     if (i['goto'] != 'av') return true;
-    // 收集分区名，供设置页点选
-    ZoneFilter.note(i['tname']);
     // 拉黑用户 / 16 位ID账号（已关注的不按位数挡）
     if (i['owner'] != null &&
         GlobalData().shouldBlockUid(
@@ -134,17 +131,15 @@ abstract final class VideoHttp {
     if (enableFilter && i['tname'] != null && zoneRegExp.hasMatch(i['tname'])) {
       return true;
     }
-    // 分区白名单：只放行名单里的分区
-    if (!ZoneFilter.allow(i['tname'])) return true;
     return false;
   }
 
-  /// 分区规则统一入口（黑名单 + 白名单），给"复用旧列表重跑规则"用
+  /// 分区黑名单统一入口，给"复用旧列表重跑规则"用
   static bool allowZone(String? tname) {
     if (enableFilter && tname != null && tname.isNotEmpty) {
       if (zoneRegExp.hasMatch(tname)) return false;
     }
-    return ZoneFilter.allow(tname);
+    return true;
   }
 
   static bool _filterAppRcmd(dynamic i) {
@@ -161,15 +156,11 @@ abstract final class VideoHttp {
         )) {
       return true;
     }
-    // 收集分区名，供设置页点选
-    ZoneFilter.note(i['args']?['tname']);
     if (enableFilter &&
         i['args']?['tname'] != null &&
         zoneRegExp.hasMatch(i['args']['tname'])) {
       return true;
     }
-    // 分区白名单：只放行名单里的分区
-    if (!ZoneFilter.allow(i['args']?['tname'])) return true;
     return false;
   }
 
@@ -242,8 +233,6 @@ abstract final class VideoHttp {
   }
 
   static bool _filterHotAndRank(dynamic i) {
-    // 收集分区名，供设置页点选
-    ZoneFilter.note(i['tname']);
     if (GlobalData().shouldBlockUid(i['owner']['mid'])) return false;
     if (RecommendFilter.filterTitle(i['title'])) return false;
     // UP 名字关键词（热门/排行没有走 filterAll，这里补一下）
@@ -254,8 +243,6 @@ abstract final class VideoHttp {
     if (enableFilter && i['tname'] != null && zoneRegExp.hasMatch(i['tname'])) {
       return false;
     }
-    // 分区白名单：只放行名单里的分区（返回 false 表示过滤掉）
-    if (!ZoneFilter.allow(i['tname'])) return false;
     return true;
   }
 
@@ -457,11 +444,8 @@ abstract final class VideoHttp {
     if (res.data['code'] == 0) {
       final items = (res.data['data'] as List?)
           ?.whereNotBlocked((e) => e['owner']?['mid'])
-          // 分区规则（黑名单 + 白名单，顺带收集分区名）
-          .where((e) {
-            ZoneFilter.note(e['tname']);
-            return allowZone(e['tname']);
-          })
+          // 分区规则（黑名单）
+          .where((e) => allowZone(e['tname']))
           .map((i) => HotVideoItemModel.fromJson(i));
       final list = RecommendFilter.applyFilterToRelatedVideos
           ? items?.where((i) => !RecommendFilter.filterAll(i)).toList()
