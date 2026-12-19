@@ -1,4 +1,4 @@
-liveBlockKeywords = 'liveBlockKeywords';liveBlockKeywords = 'liveBlockKeywords',
+// ignore_for_file: constant_identifier_names
       hideReplyPicture = 'hideReplyPicture',
       hideReplyName = 'hideReplyName',
       hideAvatar = 'hideAvatar';// ignore_for_file: constant_identifier_names
