@@ -101,6 +101,20 @@ List<SettingsModel> get replySettings => [
     setKey: SettingBoxKey.hideReplyPicture,
     defaultVal: false,
   ),
+  const SwitchModel(
+    title: '屏蔽评论头像',
+    subtitle: '将评论区头像替换为默认头像，并隐藏头像挂件、角标与粉丝卡装饰；评论文字照常显示',
+    leading: Icon(Icons.account_circle_outlined),
+    setKey: SettingBoxKey.hideAvatar,
+    defaultVal: false,
+  ),
+  const SwitchModel(
+    title: '屏蔽评论昵称',
+    subtitle: '将评论区昵称固定显示为 ****，评论文字照常显示',
+    leading: Icon(Icons.badge_outlined),
+    setKey: SettingBoxKey.hideReplyName,
+    defaultVal: true,
+  ),
   getBanWordModel(
     title: '评论关键词过滤',
     key: SettingBoxKey.banWordForReply,
