@@ -4,7 +4,6 @@ import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/recommend_filter.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
-import 'package:PiliPlus/utils/zone_filter.dart';
 
 /// 单条正则单独兜底：坏一条不影响其它条，避免"规则半新半旧"
 RegExp _buildRegExp(String pattern, RegExp fallback) {
@@ -63,6 +62,4 @@ void refreshFilterState() {
   );
   DynamicsDataModel.enableFilter =
       DynamicsDataModel.banWordForDyn.pattern.isNotEmpty;
-
-  ZoneFilter.reload();
 }
