@@ -10,7 +10,6 @@ import 'package:PiliPlus/utils/recommend_filter.dart';
 import 'package:PiliPlus/utils/runtime_refresh.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
-import 'package:PiliPlus/utils/zone_filter.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:webdav_client/webdav_client.dart' as webdav;
 
@@ -220,61 +219,6 @@ class WebDav {
       }
       final total = GStorage.mergeBlockTags(raw);
       SmartDialog.showToast('已合并标签，共 $total 个');
-    } catch (e) {
-      SmartDialog.showToast('恢复失败: $e');
-    }
-  }
-
-  /// 分区白名单单独同步：固定文件名，三平台通用
-  /// 恢复是整份覆盖（白名单做并集只会越并越宽松）
-  static const String _allowZonesFileName = 'piliplus_allow_zones.json';
-
-  Future<void> backupAllowZones() async {
-    final config = _getConfig();
-    final webdav.Client client;
-    try {
-      client = await _connect(config);
-    } catch (e) {
-      SmartDialog.showToast('备份失败，请检查配置: $e');
-      return;
-    }
-    try {
-      final path = '${config.directory}/$_allowZonesFileName';
-      try {
-        await client.remove(path);
-      } catch (_) {}
-      await client.write(path, utf8.encode(GStorage.exportAllowZones()));
-      SmartDialog.showToast('已备份分区白名单 ${Pref.allowZones.length} 个');
-    } catch (e) {
-      SmartDialog.showToast('备份失败: $e');
-    }
-  }
-
-  Future<void> restoreAllowZones() async {
-    final config = _getConfig();
-    final webdav.Client client;
-    try {
-      client = await _connect(config);
-    } catch (e) {
-      SmartDialog.showToast('恢复失败，请检查配置: $e');
-      return;
-    }
-    try {
-      final path = '${config.directory}/$_allowZonesFileName';
-      final data = await client.read(path);
-      final raw = GStorage.parseAllowZones(utf8.decode(data));
-      if (raw == null) {
-        SmartDialog.showToast('备份里没有分区白名单，或格式不对，已忽略');
-        return;
-      }
-      // 空字符串 = 备份里就是空的，按"关闭白名单"处理，覆盖掉本地
-      final total = GStorage.applyAllowZones(raw);
-      ZoneFilter.reload();
-      SmartDialog.showToast(
-        total == 0
-            ? '已清空分区白名单（白名单已关闭）'
-            : '已恢复分区白名单，共 $total 个（覆盖本地）',
-      );
     } catch (e) {
       SmartDialog.showToast('恢复失败: $e');
     }
