@@ -206,6 +206,7 @@ class ReplyItemGrpc extends StatelessWidget {
     this.collapsed = 0,
     this.toggleCollapse,
     this.onScrollLeft,
+    this.onBlockUser,
   });
   final ReplyInfo replyItem;
   final int replyLevel;
@@ -226,6 +227,7 @@ class ReplyItemGrpc extends StatelessWidget {
   final int collapsed;
   final VoidCallback? toggleCollapse;
   final VoidCallback? onScrollLeft;
+  final ValueChanged<ReplyInfo>? onBlockUser;
 
   static final _voteRegExp = RegExp(r"^\{vote:\d+?\}$");
   static final _timeRegExp = RegExp(r'^(?:\d+[:：])?\d+[:：]\d+$');
@@ -335,18 +337,22 @@ class ReplyItemGrpc extends StatelessWidget {
 
       final pics = replyItem.content.pictures;
       pictures = pics.isNotEmpty
-          ? ImageGridView(
-              picArr: pics
-                  .map(
-                    (item) => ImageModel(
-                      width: item.imgWidth,
-                      height: item.imgHeight,
-                      url: item.imgSrc,
-                    ),
-                  )
-                  .toList(),
-              onViewImage: onViewImage,
-            )
+          ? (Pref.hideReplyPicture
+                ? (replyItem.content.message.trim().isEmpty
+                      ? const Text('图片已隐藏')
+                      : null)
+                : ImageGridView(
+                    picArr: pics
+                        .map(
+                          (item) => ImageModel(
+                            width: item.imgWidth,
+                            height: item.imgHeight,
+                            url: item.imgSrc,
+                          ),
+                        )
+                        .toList(),
+                    onViewImage: onViewImage,
+                  ))
           : null;
 
       actions = replyLevel != 0
@@ -404,7 +410,7 @@ class ReplyItemGrpc extends StatelessWidget {
     final official = memberV2.official;
 
     Widget? garbWidget, fanNum;
-    if (GlobalData().showMedal && garb.hasCardImage()) {
+    if (!Pref.hideAvatar && GlobalData().showMedal && garb.hasCardImage()) {
       garbWidget = CachedNetworkImage(
         height: kReplyGarbHeight,
         isCacheWidth: false,
@@ -425,14 +431,21 @@ class ReplyItemGrpc extends StatelessWidget {
 
     return ReplyHeaderLayout(
       avatar: PendantAvatar(
-        basic.face,
+        // 隐藏真实头像时传入 null，由 PendantAvatar 显示默认占位头像。
+        Pref.hideAvatar ? null : basic.face,
         badgeSize: 14,
         size: kReplyAvatarSize,
-        vipStatus: vip.status.toInt(),
-        officialType: official.hasVerifyType()
+        vipStatus: Pref.hideAvatar ? null : vip.status.toInt(),
+        officialType: Pref.hideAvatar
+            ? null
+            : official.hasVerifyType()
             ? official.verifyType.toInt()
             : null,
-        pendantImage: garb.hasPendantImage() ? garb.pendantImage : null,
+        pendantImage: Pref.hideAvatar
+            ? null
+            : garb.hasPendantImage()
+            ? garb.pendantImage
+            : null,
       ),
       uname: Row(
         spacing: 6,
@@ -440,7 +453,7 @@ class ReplyItemGrpc extends StatelessWidget {
         children: [
           Flexible(
             child: Text(
-              basic.name,
+              Pref.hideReplyName ? '****' : basic.name,
               maxLines: 1,
               overflow: .ellipsis,
               style: TextStyle(
@@ -723,7 +736,7 @@ class ReplyItemGrpc extends StatelessWidget {
           TextSpan(
             children: [
               TextSpan(
-                text: childReply.member.name,
+                text: Pref.hideReplyName ? '****' : childReply.member.name,
                 style: TextStyle(color: colorScheme.primary),
                 recognizer: NoDeadlineTapGestureRecognizer()
                   ..onTap = () {
@@ -1151,7 +1164,7 @@ class ReplyItemGrpc extends StatelessWidget {
                           const TextSpan(text: '确定删除这条评论吗？\n\n'),
                           if (ownerMid != item.member.mid) ...[
                             TextSpan(
-                              text: '@${item.member.name}',
+                              text: '@${Pref.hideReplyName ? '****' : item.member.name}',
                               style: TextStyle(color: colorScheme.primary),
                             ),
                             const TextSpan(text: ':\n'),
@@ -1197,14 +1210,17 @@ class ReplyItemGrpc extends StatelessWidget {
             leading: Icon(Icons.delete_outlined, color: errorColor, size: 19),
             title: Text('删除', style: style.copyWith(color: errorColor)),
           ),
-        if (ownerMid.isZero)
+        if (ownerMid != item.mid)
           ListTile(
             onTap: () {
               Get.back();
-              Pref.setBlackMid(item.mid.toInt());
-              onDelete?.call();
-              SmartDialog.showToast('屏蔽成功');
-              return;
+              if (onBlockUser case final block?) {
+                block(item);
+              } else {
+                Pref.setBlackMid(item.mid.toInt());
+                onDelete?.call();
+              }
+              SmartDialog.showToast('已屏蔽该用户');
             },
             minLeadingWidth: 0,
             leading: Icon(Icons.error_outline, color: errorColor, size: 19),
@@ -1212,8 +1228,8 @@ class ReplyItemGrpc extends StatelessWidget {
               '屏蔽',
               style: TextStyle(fontSize: 14, color: errorColor),
             ),
-          )
-        else
+          ),
+        if (!ownerMid.isZero && ownerMid != item.mid)
           ListTile(
             onTap: () {
               Get.back();
@@ -1224,6 +1240,7 @@ class ReplyItemGrpc extends StatelessWidget {
               autoWrapReportDialog(
                 context,
                 onRemove: onDelete,
+                onBlock: onBlockUser == null ? null : () => onBlockUser!(item),
                 mid: () => item.mid.toInt(),
                 ReportOptions.commentReport,
                 withContent: ReportOptions.withContentReply,
