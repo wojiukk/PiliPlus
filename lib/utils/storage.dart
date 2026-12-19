@@ -227,6 +227,7 @@ abstract final class GStorage {
 
   static const String _filterRulesKey = 'filterRules';
   static const String _filterRulesVersionKey = 'version';
+  static const int _filterRulesVersion = 3;
 
   /// 当前共享过滤规则快照：关键词/标签/开关/阈值，不含本机界面与播放设置。
   static Map<String, dynamic> _localFilterRules() => {
@@ -257,7 +258,7 @@ abstract final class GStorage {
 
   /// 导出共享过滤规则（包含标签黑名单，标签不再单独备份）。
   static String exportFilterRules() => Utils.jsonEncoder.convert({
-    _filterRulesVersionKey: 2,
+    _filterRulesVersionKey: _filterRulesVersion,
     _filterRulesKey: _localFilterRules(),
   });
 
@@ -268,6 +269,20 @@ abstract final class GStorage {
     final rules = map[_filterRulesKey] ?? map;
     if (rules is! Map) return const {};
     return Map<String, dynamic>.from(rules);
+  }
+
+  /// 是否需要兼容旧版独立标签文件。
+  /// 版本 3 起标签只认共享规则自身；版本 2 及更早或顶层裸 map 才读取旧标签文件。
+  static bool isLegacyFilterRulesBackup(String data) {
+    try {
+      final map = jsonDecode(data);
+      if (map is! Map) return false;
+      if (map[_filterRulesKey] is! Map) return true;
+      final version = map[_filterRulesVersionKey];
+      return version is! num || version.toInt() < _filterRulesVersion;
+    } catch (_) {
+      return false;
+    }
   }
 
   static Iterable<String> _splitWords(String value) => value
@@ -525,7 +540,7 @@ abstract final class GStorage {
 
     return (
       data: Utils.jsonEncoder.convert({
-        _filterRulesVersionKey: 2,
+        _filterRulesVersionKey: _filterRulesVersion,
         _filterRulesKey: merged,
       }),
       skippedPatterns: skippedPatterns,
