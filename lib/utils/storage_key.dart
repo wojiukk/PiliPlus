@@ -170,7 +170,6 @@ abstract final class SettingBoxKey {
       showRefreshFAB = 'showRefreshFAB',
       autoWearMedal = 'autoWearMedal',
       blockReplyLevel = 'blockReplyLevel',
-      blockFansMedal = 'blockFansMedal',
       blockSnowflakeUid = 'blockSnowflakeUid',
       blockSearchTags = 'blockSearchTags',
       liveBlockKeywords = 'liveBlockKeywords',
