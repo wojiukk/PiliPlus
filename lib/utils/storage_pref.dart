@@ -1141,6 +1141,12 @@ abstract final class Pref {
   static bool get hideReplyPicture =>
       _setting.get(SettingBoxKey.hideReplyPicture, defaultValue: false);
 
+  static bool get hideReplyName =>
+      _setting.get(SettingBoxKey.hideReplyName, defaultValue: true);
+
+  static bool get hideAvatar =>
+      _setting.get(SettingBoxKey.hideAvatar, defaultValue: false);
+
   /// 粉丝牌屏蔽名单原始字符串（逗号或换行分隔）
   static String get blockFansMedalRaw =>
       _setting.get(SettingBoxKey.blockFansMedal, defaultValue: '') as String;
