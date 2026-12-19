@@ -2,13 +2,10 @@ import 'dart:convert';
 
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
-import 'package:PiliPlus/grpc/reply.dart';
-import 'package:PiliPlus/http/video.dart';
-import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
-import 'package:PiliPlus/utils/recommend_filter.dart';
 import 'package:PiliPlus/utils/runtime_refresh.dart';
 import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:webdav_client/webdav_client.dart' as webdav;
@@ -81,10 +78,31 @@ class WebDav {
     return 'piliplus_settings_${DeviceUtils.platformName}.json';
   }
 
+  /// 先写临时文件，再用 MOVE(overwrite=true) 替换正式备份。
+  /// 写入临时文件失败时，远端旧备份不会被提前删除。
+  Future<void> _writeBackup(
+    webdav.Client client,
+    String path,
+    String data,
+  ) async {
+    final tmpPath = '$path.${DeviceUtils.platformName}.tmp';
+    await client.write(tmpPath, utf8.encode(data));
+    await client.rename(tmpPath, path, true);
+  }
+
+  /// 读取远端已有备份用于合并；文件不存在或不可读时按“无旧备份”处理。
+  Future<String?> _readBackupOrNull(webdav.Client client, String path) async {
+    try {
+      return utf8.decode(await client.read(path));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 备份本机设置：按平台分文件，只导出界面/播放等本机项，不含凭据与共享过滤数据。
   Future<void> backup() async {
-    // Keep the payload bound to the same settings snapshot as the connection.
     final config = _getConfig();
-    final data = GStorage.exportAllSettings();
+    final data = GStorage.exportLocalSettings();
     final webdav.Client client;
     try {
       client = await _connect(config);
@@ -94,16 +112,14 @@ class WebDav {
     }
     try {
       final path = '${config.directory}/${_getFileName()}';
-      try {
-        await client.remove(path);
-      } catch (_) {}
-      await client.write(path, utf8.encode(data));
-      SmartDialog.showToast('备份成功');
+      await _writeBackup(client, path, data);
+      SmartDialog.showToast('已备份本机设置（不含凭据与共享过滤数据）');
     } catch (e) {
       SmartDialog.showToast('备份失败: $e');
     }
   }
 
+  /// 恢复本机设置：只读取本平台文件；共享过滤规则和当前 WebDAV 凭据保持不变。
   Future<void> restore() async {
     final config = _getConfig();
     final webdav.Client client;
@@ -116,16 +132,14 @@ class WebDav {
     try {
       final path = '${config.directory}/${_getFileName()}';
       final data = await client.read(path);
-      await GStorage.importAllSettings(utf8.decode(data));
-      // 整包恢复会改掉关键词/黑名单/白名单，内存里的静态状态要重读一遍
-      refreshFilterState();
-      SmartDialog.showToast('恢复成功，过滤规则已即时生效');
+      await GStorage.importLocalSettings(utf8.decode(data));
+      SmartDialog.showToast('本机设置已恢复；共享过滤规则与凭据未改动');
     } catch (e) {
       SmartDialog.showToast('恢复失败: $e');
     }
   }
 
-  /// 黑名单单独同步：固定文件名，三平台通用
+  /// 共享黑名单：固定文件名，所有平台共用一个文件，备份与恢复都只做并集。
   static const String _blacklistFileName = 'piliplus_blacklist.json';
 
   Future<void> backupBlacklist() async {
@@ -139,11 +153,13 @@ class WebDav {
     }
     try {
       final path = '${config.directory}/$_blacklistFileName';
-      try {
-        await client.remove(path);
-      } catch (_) {}
-      await client.write(path, utf8.encode(GStorage.exportBlacklist()));
-      SmartDialog.showToast('已备份黑名单 ${Pref.blackMids.length} 人');
+      final remote = await _readBackupOrNull(client, path);
+      final merged = <int>{
+        ...Pref.blackMids,
+        if (remote != null) ...GStorage.parseBlacklist(remote),
+      };
+      await _writeBackup(client, path, GStorage.exportBlacklist(merged));
+      SmartDialog.showToast('已合并备份黑名单 ${merged.length} 人');
     } catch (e) {
       SmartDialog.showToast('备份失败: $e');
     }
@@ -169,63 +185,17 @@ class WebDav {
       final before = Pref.blackMids.length;
       final total = GStorage.mergeBlacklist(ids);
       SmartDialog.showToast(
-        '已合并：备份 ${ids.length} 人 / 新增 ${total - before} 人 / 共 $total 人',
+        '已合并黑名单：备份 ${ids.length} 人 / 新增 ${total - before} 人 / 共 $total 人',
       );
     } catch (e) {
       SmartDialog.showToast('恢复失败: $e');
     }
   }
 
-  /// 搜索标签黑名单单独同步：固定文件名，三平台通用
-  static const String _blockTagsFileName = 'piliplus_block_tags.json';
+  /// 旧版独立标签备份：不再写入，仅在恢复共享规则时兼容读取。
+  static const String _legacyBlockTagsFileName = 'piliplus_block_tags.json';
 
-  Future<void> backupBlockTags() async {
-    final config = _getConfig();
-    final webdav.Client client;
-    try {
-      client = await _connect(config);
-    } catch (e) {
-      SmartDialog.showToast('备份失败，请检查配置: $e');
-      return;
-    }
-    try {
-      final path = '${config.directory}/$_blockTagsFileName';
-      try {
-        await client.remove(path);
-      } catch (_) {}
-      await client.write(path, utf8.encode(GStorage.exportBlockTags()));
-      SmartDialog.showToast('已备份标签黑名单');
-    } catch (e) {
-      SmartDialog.showToast('备份失败: $e');
-    }
-  }
-
-  Future<void> restoreBlockTags() async {
-    final config = _getConfig();
-    final webdav.Client client;
-    try {
-      client = await _connect(config);
-    } catch (e) {
-      SmartDialog.showToast('恢复失败，请检查配置: $e');
-      return;
-    }
-    try {
-      final path = '${config.directory}/$_blockTagsFileName';
-      final data = await client.read(path);
-      final raw = GStorage.parseBlockTags(utf8.decode(data));
-      if (raw.trim().isEmpty) {
-        SmartDialog.showToast('备份里没有标签黑名单');
-        return;
-      }
-      final total = GStorage.mergeBlockTags(raw);
-      SmartDialog.showToast('已合并标签，共 $total 个');
-    } catch (e) {
-      SmartDialog.showToast('恢复失败: $e');
-    }
-  }
-
-  /// 过滤规则单独同步：评论/标题/分区/动态关键词、直播弹幕词、SC 阈值、标签黑名单
-  /// 只做并集合并，完全不碰播放设置与界面设置
+  /// 共享过滤规则：固定文件名，所有平台共用一个文件；包含标签黑名单。
   static const String _filterRulesFileName = 'piliplus_filter_rules.json';
 
   Future<void> backupFilterRules() async {
@@ -239,11 +209,14 @@ class WebDav {
     }
     try {
       final path = '${config.directory}/$_filterRulesFileName';
-      try {
-        await client.remove(path);
-      } catch (_) {}
-      await client.write(path, utf8.encode(GStorage.exportFilterRules()));
-      SmartDialog.showToast('已备份过滤规则');
+      final remote = await _readBackupOrNull(client, path);
+      final merged = GStorage.mergeFilterRulesForBackup(remote);
+      await _writeBackup(client, path, merged.data);
+      final skipped = merged.skippedPatterns;
+      final skippedTip = skipped.isEmpty
+          ? ''
+          : '\n⚠️ 以下正则无法无损合并，已按本机规则覆盖：${skipped.join('、')}';
+      SmartDialog.showToast('已合并备份共享过滤规则$skippedTip');
     } catch (e) {
       SmartDialog.showToast('备份失败: $e');
     }
@@ -263,18 +236,27 @@ class WebDav {
       final data = await client.read(path);
       final rules = GStorage.parseFilterRules(utf8.decode(data));
       if (rules.isEmpty) {
-        SmartDialog.showToast('备份里没有过滤规则');
+        SmartDialog.showToast('备份里没有共享过滤规则');
         return;
       }
+      // 迁移兼容：旧版客户端可能仍把标签单独备份在旧文件里。
+      final legacy = await _readBackupOrNull(client, _legacyBlockTagsFileName);
+      if (legacy != null) {
+        final legacyTags = GStorage.parseBlockTags(legacy);
+        if (legacyTags.trim().isNotEmpty) {
+          final existing = rules[SettingBoxKey.blockSearchTags];
+          rules[SettingBoxKey.blockSearchTags] =
+              '${existing is String ? existing : ''}\n$legacyTags';
+        }
+      }
       final res = GStorage.mergeFilterRules(rules);
-      // 关键词/开关/阈值都是启动时读进静态字段的，这里统一刷新一次
       refreshFilterState();
       final skipped = res.skippedPatterns;
       final skippedTip = skipped.isEmpty
           ? ''
-          : '\n⚠️ 这几条规则没能无损合并，请核对：${skipped.join('、')}';
+          : '\n⚠️ 以下规则未能无损合并，请核对：${skipped.join('、')}';
       SmartDialog.showToast(
-        '已合并过滤规则：关键词更新 ${res.patterns} 组 / '
+        '已合并共享过滤规则：关键词更新 ${res.patterns} 组 / '
         '直播词 ${res.liveWords} 个 / 弹幕词 ${res.danmakuWords} 个 / '
         '标签 ${res.tags} 个 / SC 阈值 ${res.scPrice} 元 / '
         '开关与阈值 ${res.switches} 项'
