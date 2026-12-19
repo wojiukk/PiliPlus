@@ -238,23 +238,27 @@ class WebDav {
     try {
       final path = '${config.directory}/$_filterRulesFileName';
       final data = await client.read(path);
-      final rules = GStorage.parseFilterRules(utf8.decode(data));
+      final rawData = utf8.decode(data);
+      final rules = GStorage.parseFilterRules(rawData);
       if (rules.isEmpty) {
         SmartDialog.showToast('备份里没有共享过滤规则');
         return;
       }
       // 迁移兼容：旧版客户端可能仍把标签单独备份在旧文件里。
-      final legacy = await _readBackupOrNull(
-        client,
-        config.directory,
-        '${config.directory}/$_legacyBlockTagsFileName',
-      );
-      if (legacy != null) {
-        final legacyTags = GStorage.parseBlockTags(legacy);
-        if (legacyTags.trim().isNotEmpty) {
-          final existing = rules[SettingBoxKey.blockSearchTags];
-          rules[SettingBoxKey.blockSearchTags] =
-              '${existing is String ? existing : ''}\n$legacyTags';
+      // 新版本（version >= 3）只认共享规则自身，避免旧文件把已删除的标签加回来。
+      if (GStorage.isLegacyFilterRulesBackup(rawData)) {
+        final legacy = await _readBackupOrNull(
+          client,
+          config.directory,
+          '${config.directory}/$_legacyBlockTagsFileName',
+        );
+        if (legacy != null) {
+          final legacyTags = GStorage.parseBlockTags(legacy);
+          if (legacyTags.trim().isNotEmpty) {
+            final existing = rules[SettingBoxKey.blockSearchTags];
+            rules[SettingBoxKey.blockSearchTags] =
+                '${existing is String ? existing : ''}\n$legacyTags';
+          }
         }
       }
       final res = GStorage.mergeFilterRules(rules);
