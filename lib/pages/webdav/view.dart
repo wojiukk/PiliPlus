@@ -105,7 +105,7 @@ class _WebDavSettingPageState extends State<WebDavSettingPage> {
                             ),
                           ),
                           onPressed: WebDav().backup,
-                          child: const Text('备份设置'),
+                          child: const Text('备份本机设置'),
                         ),
                       ),
                       const SizedBox(width: 20),
@@ -117,7 +117,7 @@ class _WebDavSettingPageState extends State<WebDavSettingPage> {
                             ),
                           ),
                           onPressed: WebDav().restore,
-                          child: const Text('恢复设置'),
+                          child: const Text('恢复本机设置'),
                         ),
                       ),
                     ],
@@ -135,64 +135,8 @@ class _WebDavSettingPageState extends State<WebDavSettingPage> {
                         borderRadius: Style.mdRadius,
                       ),
                     ),
-                    onPressed: WebDav().backupBlacklist,
-                    child: const Text('备份黑名单'),
-                  ),
-                ),
-                const SizedBox(width: 20),
-                Expanded(
-                  child: FilledButton.tonal(
-                    style: FilledButton.styleFrom(
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: Style.mdRadius,
-                      ),
-                    ),
-                    onPressed: WebDav().restoreBlacklist,
-                    child: const Text('恢复黑名单'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.tonal(
-                    style: FilledButton.styleFrom(
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: Style.mdRadius,
-                      ),
-                    ),
-                    onPressed: WebDav().backupBlockTags,
-                    child: const Text('备份标签'),
-                  ),
-                ),
-                const SizedBox(width: 20),
-                Expanded(
-                  child: FilledButton.tonal(
-                    style: FilledButton.styleFrom(
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: Style.mdRadius,
-                      ),
-                    ),
-                    onPressed: WebDav().restoreBlockTags,
-                    child: const Text('恢复标签'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.tonal(
-                    style: FilledButton.styleFrom(
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: Style.mdRadius,
-                      ),
-                    ),
                     onPressed: WebDav().backupFilterRules,
-                    child: const Text('备份过滤规则'),
+                    child: const Text('备份共享规则'),
                   ),
                 ),
                 const SizedBox(width: 20),
@@ -204,18 +148,47 @@ class _WebDavSettingPageState extends State<WebDavSettingPage> {
                       ),
                     ),
                     onPressed: WebDav().restoreFilterRules,
-                    child: const Text('恢复过滤规则'),
+                    child: const Text('恢复共享规则'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.tonal(
+                    style: FilledButton.styleFrom(
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: Style.mdRadius,
+                      ),
+                    ),
+                    onPressed: WebDav().backupBlacklist,
+                    child: const Text('备份共享黑名单'),
+                  ),
+                ),
+                const SizedBox(width: 20),
+                Expanded(
+                  child: FilledButton.tonal(
+                    style: FilledButton.styleFrom(
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: Style.mdRadius,
+                      ),
+                    ),
+                    onPressed: WebDav().restoreBlacklist,
+                    child: const Text('恢复共享黑名单'),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 8),
             const Text(
-              '过滤规则含：评论/标题/分区/动态关键词、直播弹幕词、视频弹幕词、SC 金额、标签名单，'
-              '以及屏蔽开关与阈值（UID 位数、投稿数、带货、只@、已关注豁免、时长/播放/点赞率）。\n'
-              '关键词与名单按并集合并；开关和阈值按备份覆盖，保证各设备一致。\n'
-              '含括号分组或内容无效的正则不做并集，改为按备份覆盖，恢复时会提示哪几条需要核对。\n'
-              '注：「备份标签 / 恢复标签」等同于过滤规则里的标签部分，单独留着方便只同步标签。',
+              '本机设置：只保存窗口、界面、播放等本机选项，按平台分开（恢复时只读取本平台文件），不含 WebDAV 凭据、黑名单和共享过滤规则。\n'
+              '共享规则：评论/标题/分区/动态关键词、直播弹幕词、视频弹幕词、SC 金额、标签黑名单，以及屏蔽开关与阈值；所有平台共用一个文件。\n'
+              '共享规则备份：先读取远端已有规则并合并后再写回；关键词、标签与弹幕词按并集去重，开关和阈值以本机为准（SC 金额取较大值）。恢复时词库与标签并集，开关和阈值按备份覆盖。\n'
+              '含括号分组或内容无效的正则不做并集：恢复时按备份覆盖并提示需核对的项；备份时保留本机规则并提示被替换的旧项。\n'
+              '共享黑名单：单独文件，备份和恢复都只做并集，不会删除已有名单。\n'
+              '注：旧版独立的「备份标签 / 恢复标签」入口已合并进共享规则；旧文件 piliplus_block_tags.json 仍会在恢复共享规则时兼容读取。',
               style: TextStyle(fontSize: 12),
             ),
           ],
