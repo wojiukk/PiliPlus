@@ -1143,17 +1143,6 @@ abstract final class Pref {
   static bool get hideAvatar =>
       _setting.get(SettingBoxKey.hideAvatar, defaultValue: false);
 
-  /// 粉丝牌屏蔽名单原始字符串（逗号或换行分隔）
-  static String get blockFansMedalRaw =>
-      _setting.get(SettingBoxKey.blockFansMedal, defaultValue: '') as String;
-
-  /// 需要屏蔽的粉丝牌名字集合
-  static Set<String> get blockFansMedals => blockFansMedalRaw
-      .split(RegExp(r'[,，\n\r]'))
-      .map((e) => e.trim())
-      .where((e) => e.isNotEmpty)
-      .toSet();
-
   /// 搜索标签黑名单原始字符串（换行或逗号分隔）
   static String get blockSearchTagsRaw =>
       _setting.get(SettingBoxKey.blockSearchTags, defaultValue: '') as String;
