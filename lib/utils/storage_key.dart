@@ -1,4 +1,7 @@
-// ignore_for_file: constant_identifier_names
+liveBlockKeywords = 'liveBlockKeywords';liveBlockKeywords = 'liveBlockKeywords',
+      hideReplyPicture = 'hideReplyPicture',
+      hideReplyName = 'hideReplyName',
+      hideAvatar = 'hideAvatar';// ignore_for_file: constant_identifier_names
 
 abstract final class SettingBoxKey {
   static const String btmProgressBehavior = 'btmProgressBehavior',
