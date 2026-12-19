@@ -169,38 +169,6 @@ abstract final class GStorage {
     return merged.length;
   }
 
-  /// ===== 分区白名单单独同步 =====
-
-  /// 仅导出分区白名单
-  static String exportAllowZones() =>
-      Utils.jsonEncoder.convert({SettingBoxKey.allowZones: Pref.allowZonesRaw});
-
-  /// 解析分区白名单备份。
-  /// - 字段不存在 → null（不是白名单备份，忽略）
-  /// - 合法空字符串 / 全字符串的空列表 → ''（表示"清空白名单"）
-  /// - 类型不对 → null（拒绝覆盖，别把错误数据当清空）
-  static String? parseAllowZones(String data) {
-    final map = jsonDecode(data);
-    if (map is! Map || !map.containsKey(SettingBoxKey.allowZones)) return null;
-    final value = map[SettingBoxKey.allowZones];
-    if (value is String) return value;
-    if (value is List && value.every((e) => e is String)) {
-      return value.join('\n');
-    }
-    return null;
-  }
-
-  /// 应用分区白名单：整份覆盖（白名单做并集只会越并越宽松），返回总数
-  static int applyAllowZones(String raw) {
-    final zones = raw
-        .split(RegExp(r'[,，\n\r|、]'))
-        .map((e) => e.trim().toLowerCase())
-        .where((e) => e.isNotEmpty)
-        .toSet();
-    Pref.allowZones = zones;
-    return zones.length;
-  }
-
   /// ===== 过滤规则同步（只含关键词/标签/SC，不含播放与界面设置）=====
 
   static const String _filterRulesKey = 'filterRules';
