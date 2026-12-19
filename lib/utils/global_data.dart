@@ -20,6 +20,8 @@ class GlobalData {
 
   bool showMedal = Pref.showMedal;
 
+  bool horizontalScreen = Pref.horizontalScreen;
+
   /// 按 UID 位数屏蔽（16 位及以上；这类号多为 2023 年后注册的雪花 ID）
   bool blockSnowflakeUid = Pref.blockSnowflakeUid;
 
