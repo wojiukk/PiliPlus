@@ -179,7 +179,7 @@ abstract final class SettingBoxKey {
       seenZones = 'seenZones',
       blockSearchTags = 'blockSearchTags',
       liveBlockKeywords = 'liveBlockKeywords',
-      hideReplyPicture = 'hideReplyPicture';
+      
 
   static const String superChatType = 'superChatType',
       superChatMinPrice = 'superChatMinPrice',
