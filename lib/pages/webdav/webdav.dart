@@ -90,13 +90,17 @@ class WebDav {
     await client.rename(tmpPath, path, true);
   }
 
-  /// 读取远端已有备份用于合并；文件不存在或不可读时按“无旧备份”处理。
-  Future<String?> _readBackupOrNull(webdav.Client client, String path) async {
-    try {
-      return utf8.decode(await client.read(path));
-    } catch (_) {
-      return null;
-    }
+  /// 读取远端已有备份用于合并。先列目录区分“文件不存在”和“网络/鉴权失败”：
+  /// 前者返回 null（首次备份），后者直接抛出，避免把读取失败误当成首次备份覆盖远端。
+  Future<String?> _readBackupOrNull(
+    webdav.Client client,
+    String directory,
+    String path,
+  ) async {
+    final files = await client.readDir(directory);
+    final name = path.substring(path.lastIndexOf('/') + 1);
+    if (!files.any((file) => file.name == name)) return null;
+    return utf8.decode(await client.read(path));
   }
 
   /// 备份本机设置：按平台分文件，只导出界面/播放等本机项，不含凭据与共享过滤数据。
@@ -153,7 +157,7 @@ class WebDav {
     }
     try {
       final path = '${config.directory}/$_blacklistFileName';
-      final remote = await _readBackupOrNull(client, path);
+      final remote = await _readBackupOrNull(client, config.directory, path);
       final merged = <int>{
         ...Pref.blackMids,
         if (remote != null) ...GStorage.parseBlacklist(remote),
@@ -209,7 +213,7 @@ class WebDav {
     }
     try {
       final path = '${config.directory}/$_filterRulesFileName';
-      final remote = await _readBackupOrNull(client, path);
+      final remote = await _readBackupOrNull(client, config.directory, path);
       final merged = GStorage.mergeFilterRulesForBackup(remote);
       await _writeBackup(client, path, merged.data);
       final skipped = merged.skippedPatterns;
@@ -240,7 +244,11 @@ class WebDav {
         return;
       }
       // 迁移兼容：旧版客户端可能仍把标签单独备份在旧文件里。
-      final legacy = await _readBackupOrNull(client, _legacyBlockTagsFileName);
+      final legacy = await _readBackupOrNull(
+        client,
+        config.directory,
+        '${config.directory}/$_legacyBlockTagsFileName',
+      );
       if (legacy != null) {
         final legacyTags = GStorage.parseBlockTags(legacy);
         if (legacyTags.trim().isNotEmpty) {
