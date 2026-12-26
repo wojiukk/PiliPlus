@@ -94,13 +94,13 @@ abstract final class GStorage {
   static Future<List<void>> importAllJsonSettings(
     Map<String, dynamic> map,
   ) {
-    // 老备份（或别人的备份）里没有该键时保留本地黑名单，不清空
+    // 老备份（或别人的备份）里没有该键时保留本地黑名单。
+    // 有该键时也只并入本地，不覆盖本地已有记录，避免恢复设置时把合并过的名单冲回旧数量。
     if (map[LocalCacheKey.blackMids] case final List<dynamic> list) {
       final ids = Set<int>.from(list.whereType<int>());
       // 必须就地修改：GlobalData() 是单例，blackMids 在构造时已绑定这个 Set，
       // whereNotBlocked 全程读该引用；换成新 Set 会导致本次进程仍按旧名单过滤
       final set = GlobalData().blackMids
-        ..clear()
         ..addAll(ids);
       Pref.blackMids = set;
     }
