@@ -81,16 +81,29 @@ class WebDav {
     return 'piliplus_settings_${DeviceUtils.platformName}.json';
   }
 
-  /// 先写临时文件，再用 MOVE(overwrite=true) 替换正式备份。
-  /// 写入临时文件失败时，远端旧备份不会被提前删除。
+  /// 写入远端备份。
+  /// 不依赖“写临时文件再 MOVE 覆盖”：坚果云等 WebDAV 对覆盖已有目标的
+  /// MOVE 可能返回 409，导致只留下 .tmp、正式备份没更新。
   Future<void> _writeBackup(
     webdav.Client client,
     String path,
     String data,
   ) async {
-    final tmpPath = '$path.${DeviceUtils.platformName}.tmp';
-    await client.write(tmpPath, utf8.encode(data));
-    await client.rename(tmpPath, path, true);
+    final bytes = utf8.encode(data);
+    try {
+      // 直接 PUT 覆盖正式文件。
+      await client.write(path, bytes);
+    } catch (_) {
+      // 个别服务不允许直接覆盖时，退回“先删后写”的原方案。
+      try {
+        await client.remove(path);
+      } catch (_) {}
+      await client.write(path, bytes);
+    }
+    // 清理旧版“临时文件 + MOVE”方案遗留的本平台临时文件。
+    try {
+      await client.remove('$path.${DeviceUtils.platformName}.tmp');
+    } catch (_) {}
   }
 
   /// 读取远端已有备份用于合并。先列目录区分“文件不存在”和“网络/鉴权失败”：
