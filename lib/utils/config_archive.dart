@@ -12,7 +12,6 @@ import 'package:PiliPlus/pages/search/controller.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/font_utils.dart';
-import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:PiliPlus/utils/runtime_refresh.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -252,11 +251,8 @@ abstract final class ConfigArchive {
   }
 
   static void _importBlacklist(List<dynamic> list) {
-    // 就地覆盖，保持已有引用
-    final set = GlobalData().blackMids
-      ..clear()
-      ..addAll(Set<int>.from(list));
-    Pref.blackMids = set;
+    // 导入整包配置时黑名单只做并集，避免旧数据包把本机已有名单覆盖掉。
+    GStorage.mergeBlacklist(Set<int>.from(list.whereType<int>()));
   }
 
   static void _importReply(List<dynamic> list) {
