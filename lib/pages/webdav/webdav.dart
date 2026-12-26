@@ -81,6 +81,31 @@ class WebDav {
     return 'piliplus_settings_${DeviceUtils.platformName}.json';
   }
 
+  /// 先写临时文件，再用 MOVE(overwrite=true) 替换正式备份。
+  /// 写入临时文件失败时，远端旧备份不会被提前删除。
+  Future<void> _writeBackup(
+    webdav.Client client,
+    String path,
+    String data,
+  ) async {
+    final tmpPath = '$path.${DeviceUtils.platformName}.tmp';
+    await client.write(tmpPath, utf8.encode(data));
+    await client.rename(tmpPath, path, true);
+  }
+
+  /// 读取远端已有备份用于合并。先列目录区分“文件不存在”和“网络/鉴权失败”：
+  /// 前者返回 null（首次备份），后者直接抛出，避免把读取失败误当成首次备份覆盖远端。
+  Future<String?> _readBackupOrNull(
+    webdav.Client client,
+    String directory,
+    String path,
+  ) async {
+    final files = await client.readDir(directory);
+    final name = path.substring(path.lastIndexOf('/') + 1);
+    if (!files.any((file) => file.name == name)) return null;
+    return utf8.decode(await client.read(path));
+  }
+
   Future<void> backup() async {
     // Keep the payload bound to the same settings snapshot as the connection.
     final config = _getConfig();
@@ -139,11 +164,21 @@ class WebDav {
     }
     try {
       final path = '${config.directory}/$_blacklistFileName';
-      try {
-        await client.remove(path);
-      } catch (_) {}
-      await client.write(path, utf8.encode(GStorage.exportBlacklist()));
-      SmartDialog.showToast('已备份黑名单 ${Pref.blackMids.length} 人');
+      // 先读取远端已有名单，与本地取并集并同步回本地，避免用较小的一份覆盖另一端。
+      // 读取失败会直接抛错，不会继续写远端。
+      final remote = await _readBackupOrNull(client, config.directory, path);
+      final remoteIds = remote == null
+          ? <int>{}
+          : GStorage.parseBlacklist(remote);
+      final before = Pref.blackMids.length;
+      final total = GStorage.mergeBlacklist(remoteIds);
+      await _writeBackup(client, path, GStorage.exportBlacklist());
+      final added = total - before;
+      SmartDialog.showToast(
+        added > 0
+            ? '已合并并备份黑名单：远端新增 $added 人 / 共 $total 人'
+            : '已合并备份黑名单，共 $total 人',
+      );
     } catch (e) {
       SmartDialog.showToast('备份失败: $e');
     }
@@ -168,8 +203,16 @@ class WebDav {
       }
       final before = Pref.blackMids.length;
       final total = GStorage.mergeBlacklist(ids);
+      // 把合并后的完整名单回写远端，其他设备下次恢复才能拿到全部。
+      var synced = true;
+      try {
+        await _writeBackup(client, path, GStorage.exportBlacklist());
+      } catch (_) {
+        synced = false;
+      }
       SmartDialog.showToast(
-        '已合并：备份 ${ids.length} 人 / 新增 ${total - before} 人 / 共 $total 人',
+        '已合并：备份 ${ids.length} 人 / 新增 ${total - before} 人 / 共 $total 人'
+        '${synced ? '（已回写远端）' : '（本地已合并，远端回写失败）'}',
       );
     } catch (e) {
       SmartDialog.showToast('恢复失败: $e');
