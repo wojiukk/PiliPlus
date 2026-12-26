@@ -110,85 +110,10 @@ abstract final class GStorage {
     ]);
   }
 
-  /// 归共享过滤规则管理的键：不能随 WebDAV 本机设置一起覆盖。
-  static const Set<String> _sharedFilterKeys = {
-    SettingBoxKey.banWordForReply,
-    SettingBoxKey.banWordForRecommend,
-    SettingBoxKey.banWordForZone,
-    SettingBoxKey.banUpNames,
-    SettingBoxKey.banWordForDyn,
-    SettingBoxKey.liveBlockKeywords,
-    SettingBoxKey.danmakuBlockWords,
-    SettingBoxKey.blockSearchTags,
-    SettingBoxKey.superChatMinPrice,
-    SettingBoxKey.blockSnowflakeUid,
-    SettingBoxKey.applyFilterToRelatedVideos,
-    SettingBoxKey.exemptFilterForFollowed,
-    SettingBoxKey.antiGoodsDyn,
-    SettingBoxKey.antiGoodsReply,
-    SettingBoxKey.blockAtOnlyReply,
-    SettingBoxKey.minDurationForRcmd,
-    SettingBoxKey.minPlayForRcmd,
-    SettingBoxKey.minLikeRatioForRecommend,
-    SettingBoxKey.blockReplyAtCount,
-    SettingBoxKey.blockReplyLevel,
-  };
-
-  /// WebDAV 连接凭据与路径：不进入任何备份文件。
-  static const Set<String> _webdavCredentialKeys = {
-    SettingBoxKey.webdavUri,
-    SettingBoxKey.webdavUsername,
-    SettingBoxKey.webdavPassword,
-    SettingBoxKey.webdavDirectory,
-  };
-
-  static bool _isExcludedFromLocalSettings(String key) =>
-      _sharedFilterKeys.contains(key) || _webdavCredentialKeys.contains(key);
-
-  /// WebDAV 本机设置：只导出当前平台的界面、播放等本机选项。
-  /// 共享过滤规则、黑名单、账号信息和 WebDAV 凭据不随本机设置备份。
-  static String exportLocalSettings() {
-    final localSetting = Map<String, dynamic>.from(setting.toMap())
-      ..removeWhere((key, _) => _isExcludedFromLocalSettings(key));
-    return Utils.jsonEncoder.convert({
-      setting.name: localSetting,
-      video.name: video.toMap(),
-    });
-  }
-
-  /// 恢复 WebDAV 本机设置：只替换本机选项，保留当前共享过滤数据与凭据。
-  /// 兼容旧版整包备份：其中的共享规则与 WebDAV 凭据会被忽略。
-  static Future<void> importLocalSettings(String data) async {
-    final decoded = jsonDecode(data);
-    if (decoded is! Map) {
-      throw const FormatException('本机设置备份格式不正确');
-    }
-    final map = Map<String, dynamic>.from(decoded);
-    final rawSetting = map[setting.name];
-    if (rawSetting is! Map) {
-      throw const FormatException('备份里没有本机设置');
-    }
-    final incoming = Map<String, dynamic>.from(rawSetting)
-      ..removeWhere((key, _) => _isExcludedFromLocalSettings(key));
-    // 以当前设置为底保留共享项和凭据，再把不属于本机项的键替换成备份内容。
-    final next = Map<String, dynamic>.from(setting.toMap())
-      ..removeWhere((key, _) => !_isExcludedFromLocalSettings(key))
-      ..addAll(incoming);
-    await setting.clear();
-    await setting.putAll(next);
-    final rawVideo = map[video.name];
-    if (rawVideo is Map) {
-      await video.clear();
-      await video.putAll(Map<String, dynamic>.from(rawVideo));
-    }
-  }
-
-  /// 仅导出黑名单（WebDAV 单独同步用，不含设置）。
-  /// 传入 [ids] 时导出合并后的名单，否则导出本地当前名单。
-  static String exportBlacklist([Iterable<int>? ids]) =>
-      Utils.jsonEncoder.convert({
-        LocalCacheKey.blackMids: (ids ?? Pref.blackMids).toList(),
-      });
+  /// 仅导出黑名单（WebDAV 单独同步用，不含设置）
+  static String exportBlacklist() => Utils.jsonEncoder.convert({
+    LocalCacheKey.blackMids: Pref.blackMids.toList(),
+  });
 
   /// 解析黑名单备份，返回其中的 mid 集合；格式不对时返回空集合
   static Set<int> parseBlacklist(String data) {
@@ -208,8 +133,12 @@ abstract final class GStorage {
     return set.length;
   }
 
-  /// 解析旧版独立标签黑名单备份，返回原始文本；格式不对时返回空字符串。
-  /// 仅用于恢复共享规则时兼容旧文件 `piliplus_block_tags.json`。
+  /// 仅导出搜索标签黑名单（WebDAV 单独同步用）
+  static String exportBlockTags() => Utils.jsonEncoder.convert({
+    SettingBoxKey.blockSearchTags: Pref.blockSearchTagsRaw,
+  });
+
+  /// 解析标签黑名单备份，返回原始文本；格式不对时返回空字符串
   static String parseBlockTags(String data) {
     final map = jsonDecode(data);
     if (map is Map) {
@@ -223,43 +152,56 @@ abstract final class GStorage {
     return '';
   }
 
+  /// 合并标签黑名单（本地 ∪ [raw]），返回合并后的标签总数
+  /// 按小写判重，保留用户原本的写法
+  static int mergeBlockTags(String raw) {
+    Iterable<String> split(String value) => value
+        .split(RegExp(r'[,，\n\r|、]'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty);
+
+    final seen = <String>{};
+    final merged = <String>[];
+    for (final tag in [...split(Pref.blockSearchTagsRaw), ...split(raw)]) {
+      if (seen.add(tag.toLowerCase())) merged.add(tag);
+    }
+    Pref.blockSearchTags = merged.toSet();
+    return merged.length;
+  }
+
   /// ===== 过滤规则同步（只含关键词/标签/SC，不含播放与界面设置）=====
 
   static const String _filterRulesKey = 'filterRules';
   static const String _filterRulesVersionKey = 'version';
-  static const int _filterRulesVersion = 3;
 
-  /// 当前共享过滤规则快照：关键词/标签/开关/阈值，不含本机界面与播放设置。
-  static Map<String, dynamic> _localFilterRules() => {
-    // —— 关键词 ——
-    SettingBoxKey.banWordForReply: Pref.banWordForReply,
-    SettingBoxKey.banWordForRecommend: Pref.banWordForRecommend,
-    SettingBoxKey.banWordForZone: Pref.banWordForZone,
-    SettingBoxKey.banUpNames: Pref.banUpNames,
-    SettingBoxKey.banWordForDyn: Pref.banWordForDyn,
-    SettingBoxKey.liveBlockKeywords: Pref.liveBlockKeywordsRaw,
-    SettingBoxKey.danmakuBlockWords: Pref.danmakuBlockWordsRaw,
-    SettingBoxKey.blockSearchTags: Pref.blockSearchTagsRaw,
-    SettingBoxKey.superChatMinPrice: Pref.superChatMinPrice,
-    // —— 屏蔽开关 ——
-    SettingBoxKey.blockSnowflakeUid: Pref.blockSnowflakeUid,
-    SettingBoxKey.applyFilterToRelatedVideos: Pref.applyFilterToRelatedVideos,
-    SettingBoxKey.exemptFilterForFollowed: Pref.exemptFilterForFollowed,
-    SettingBoxKey.antiGoodsDyn: Pref.antiGoodsDyn,
-    SettingBoxKey.antiGoodsReply: Pref.antiGoodsReply,
-    SettingBoxKey.blockAtOnlyReply: Pref.blockAtOnlyReply,
-    // —— 阈值 ——
-    SettingBoxKey.minDurationForRcmd: Pref.minDurationForRcmd,
-    SettingBoxKey.minPlayForRcmd: Pref.minPlayForRcmd,
-    SettingBoxKey.minLikeRatioForRecommend: Pref.minLikeRatioForRecommend,
-    SettingBoxKey.blockReplyAtCount: Pref.blockReplyAtCount,
-    SettingBoxKey.blockReplyLevel: Pref.blockReplyLevel,
-  };
-
-  /// 导出共享过滤规则（包含标签黑名单，标签不再单独备份）。
+  /// 导出过滤规则：关键词/标签/开关/阈值，独立于整包设置
   static String exportFilterRules() => Utils.jsonEncoder.convert({
-    _filterRulesVersionKey: _filterRulesVersion,
-    _filterRulesKey: _localFilterRules(),
+    _filterRulesVersionKey: 2,
+    _filterRulesKey: {
+      // —— 关键词 ——
+      SettingBoxKey.banWordForReply: Pref.banWordForReply,
+      SettingBoxKey.banWordForRecommend: Pref.banWordForRecommend,
+      SettingBoxKey.banWordForZone: Pref.banWordForZone,
+      SettingBoxKey.banUpNames: Pref.banUpNames,
+      SettingBoxKey.banWordForDyn: Pref.banWordForDyn,
+      SettingBoxKey.liveBlockKeywords: Pref.liveBlockKeywordsRaw,
+      SettingBoxKey.danmakuBlockWords: Pref.danmakuBlockWordsRaw,
+      SettingBoxKey.blockSearchTags: Pref.blockSearchTagsRaw,
+      SettingBoxKey.superChatMinPrice: Pref.superChatMinPrice,
+      // —— 屏蔽开关（恢复时覆盖本地）——
+      SettingBoxKey.blockSnowflakeUid: Pref.blockSnowflakeUid,
+      SettingBoxKey.applyFilterToRelatedVideos: Pref.applyFilterToRelatedVideos,
+      SettingBoxKey.exemptFilterForFollowed: Pref.exemptFilterForFollowed,
+      SettingBoxKey.antiGoodsDyn: Pref.antiGoodsDyn,
+      SettingBoxKey.antiGoodsReply: Pref.antiGoodsReply,
+      SettingBoxKey.blockAtOnlyReply: Pref.blockAtOnlyReply,
+      // —— 阈值 ——
+      SettingBoxKey.minDurationForRcmd: Pref.minDurationForRcmd,
+      SettingBoxKey.minPlayForRcmd: Pref.minPlayForRcmd,
+      SettingBoxKey.minLikeRatioForRecommend: Pref.minLikeRatioForRecommend,
+      SettingBoxKey.blockReplyAtCount: Pref.blockReplyAtCount,
+      SettingBoxKey.blockReplyLevel: Pref.blockReplyLevel,
+    },
   });
 
   /// 解析过滤规则备份；也兼容直接把键值放在顶层的文件
@@ -269,20 +211,6 @@ abstract final class GStorage {
     final rules = map[_filterRulesKey] ?? map;
     if (rules is! Map) return const {};
     return Map<String, dynamic>.from(rules);
-  }
-
-  /// 是否需要兼容旧版独立标签文件。
-  /// 版本 3 起标签只认共享规则自身；版本 2 及更早或顶层裸 map 才读取旧标签文件。
-  static bool isLegacyFilterRulesBackup(String data) {
-    try {
-      final map = jsonDecode(data);
-      if (map is! Map) return false;
-      if (map[_filterRulesKey] is! Map) return true;
-      final version = map[_filterRulesVersionKey];
-      return version is! num || version.toInt() < _filterRulesVersion;
-    } catch (_) {
-      return false;
-    }
   }
 
   static Iterable<String> _splitWords(String value) => value
@@ -456,93 +384,6 @@ abstract final class GStorage {
       tags: tags.length,
       scPrice: scPrice,
       switches: switches,
-      skippedPatterns: skippedPatterns,
-    );
-  }
-
-  /// 备份共享过滤规则前，先与远端已有备份合并，避免多设备备份时互相覆盖词库。
-  ///
-  /// - 正则、弹幕词、标签：并入远端已有内容并去重；
-  /// - 开关与阈值：以本次本机快照为准；SC 金额沿用恢复策略取较大值；
-  /// - 含括号分组的正则无法无损合并时，以本机为准并在 [skippedPatterns] 提示。
-  /// - 返回的 [data] 即写入远端的新完整备份。
-  static ({String data, List<String> skippedPatterns})
-  mergeFilterRulesForBackup(String? remoteData) {
-    final remote = remoteData == null || remoteData.trim().isEmpty
-        ? const <String, dynamic>{}
-        : parseFilterRules(remoteData);
-    if (remote.isEmpty) {
-      return (data: exportFilterRules(), skippedPatterns: const <String>[]);
-    }
-
-    final local = _localFilterRules();
-    String textOf(Map<String, dynamic> source, String key) {
-      final value = source[key];
-      return value is String ? value : '';
-    }
-
-    final merged = <String, dynamic>{};
-    final skippedPatterns = <String>[];
-    void mergePatternKey(String key, String label) {
-      // _mergePattern 的第二个参数是"新的备份侧"，这里就是本机当前规则。
-      final res = _mergePattern(textOf(remote, key), textOf(local, key));
-      merged[key] = res.text;
-      if (res.skipped) skippedPatterns.add(label);
-    }
-
-    mergePatternKey(SettingBoxKey.banWordForReply, '评论');
-    mergePatternKey(SettingBoxKey.banWordForRecommend, '标题');
-    mergePatternKey(SettingBoxKey.banWordForZone, '分区');
-    mergePatternKey(SettingBoxKey.banUpNames, 'UP名');
-    mergePatternKey(SettingBoxKey.banWordForDyn, '动态');
-
-    for (final key in const [
-      SettingBoxKey.liveBlockKeywords,
-      SettingBoxKey.danmakuBlockWords,
-      SettingBoxKey.blockSearchTags,
-    ]) {
-      merged[key] = _mergeWords(
-        textOf(remote, key),
-        textOf(local, key),
-      ).join('\n');
-    }
-
-    // 开关与阈值取本机当前值；本机快照总是包含这些键。
-    for (final key in const [
-      SettingBoxKey.blockSnowflakeUid,
-      SettingBoxKey.applyFilterToRelatedVideos,
-      SettingBoxKey.exemptFilterForFollowed,
-      SettingBoxKey.antiGoodsDyn,
-      SettingBoxKey.antiGoodsReply,
-      SettingBoxKey.blockAtOnlyReply,
-      SettingBoxKey.minDurationForRcmd,
-      SettingBoxKey.minPlayForRcmd,
-      SettingBoxKey.minLikeRatioForRecommend,
-      SettingBoxKey.blockReplyAtCount,
-      SettingBoxKey.blockReplyLevel,
-    ]) {
-      final value = local[key];
-      if (value != null) {
-        merged[key] = value;
-      } else if (remote.containsKey(key)) {
-        merged[key] = remote[key];
-      }
-    }
-
-    // SC 金额与恢复时保持一致：取两侧较大值，避免合并后放宽过滤。
-    final localPrice = local[SettingBoxKey.superChatMinPrice];
-    final remotePrice = remote[SettingBoxKey.superChatMinPrice];
-    final localSc = localPrice is num ? localPrice.toInt() : 0;
-    final remoteSc = remotePrice is num ? remotePrice.toInt() : 0;
-    merged[SettingBoxKey.superChatMinPrice] = localSc > remoteSc
-        ? localSc
-        : remoteSc;
-
-    return (
-      data: Utils.jsonEncoder.convert({
-        _filterRulesVersionKey: _filterRulesVersion,
-        _filterRulesKey: merged,
-      }),
       skippedPatterns: skippedPatterns,
     );
   }
